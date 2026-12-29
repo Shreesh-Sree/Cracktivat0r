@@ -27,6 +27,38 @@ loading_bar() {
 
 clear
 
+# Resolve helper binaries: PATH first, then the copies bundled in bin/ next to
+# this script (what a Windows/Git Bash checkout relies on).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+find_tool() {
+    local name="$1" candidate
+    for candidate in \
+        "$(command -v "$name" 2>/dev/null)" \
+        "$SCRIPT_DIR/bin/$name" \
+        "$SCRIPT_DIR/bin/$name.exe" \
+        "$SCRIPT_DIR/bin/windows/$name" \
+        "$SCRIPT_DIR/bin/windows/$name.exe"; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+IPROXY="$(find_tool iproxy)" || {
+    echo "Could not find iproxy. Install libimobiledevice, or put iproxy.exe in bin/." >&2
+    exit 1
+}
+SSHPASS="$(find_tool sshpass)" || {
+    echo "Could not find sshpass. Install it, or put sshpass.exe in bin/." >&2
+    exit 1
+}
+
+# So the Windows loader can find the DLLs sitting next to iproxy.exe.
+export PATH="$(dirname "$IPROXY"):$PATH"
+
 # Header and Support Info (Bold)
 echo "------------------------------------------------------------------"
 echo -e "${PURPLE}${BOLD}Cracktivat0r by mir7${NC}"
@@ -43,27 +75,27 @@ echo ""
 
 # Start iproxy in the background
 echo -e "${LIGHT_BROWN}Starting iproxy in the background...${NC}"
-iproxy 2222 22 >/dev/null 2>&1 &
+"$IPROXY" 2222 22 >/dev/null 2>&1 &
 IPROXY_PID=$!
 sleep 1
 
 # Step 1: Connect and run mount_hfs using full path
 loading_bar "Connecting via SSH & Mounting filesystem"
-sshpass -p 'alpine' ssh -p 2222 -o StrictHostKeyChecking=no root@localhost "/sbin/mount_hfs /dev/disk0s1s1 /mnt1"
+"$SSHPASS" -p 'alpine' ssh -p 2222 -o StrictHostKeyChecking=no root@localhost "/sbin/mount_hfs /dev/disk0s1s1 /mnt1"
 
 # Sleep 3 seconds between mount_hfs and rm -rf
 sleep 3
 
 # Step 2: Remove Setup.app with loading bar
 loading_bar "Removing Setup.app"
-sshpass -p 'alpine' ssh -p 2222 -o StrictHostKeyChecking=no root@localhost "rm -rf /mnt1/Applications/Setup.app"
+"$SSHPASS" -p 'alpine' ssh -p 2222 -o StrictHostKeyChecking=no root@localhost "rm -rf /mnt1/Applications/Setup.app"
 
 # Sleep 5 seconds between rm -rf and reboot
 sleep 5
 
 # Step 3: Reboot device using full path
 loading_bar "Rebooting device"
-sshpass -p 'alpine' ssh -p 2222 -o StrictHostKeyChecking=no root@localhost "/sbin/reboot"
+"$SSHPASS" -p 'alpine' ssh -p 2222 -o StrictHostKeyChecking=no root@localhost "/sbin/reboot"
 
 # Kill the background iproxy process
 kill $IPROXY_PID 2>/dev/null
